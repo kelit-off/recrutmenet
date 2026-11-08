@@ -23,4 +23,13 @@ class InterviewConfirmed extends ApplicationNotification
     {
         return 'Votre entretien est confirmé le '.$this->slot->longLabel().'.';
     }
+
+    /** Les participants sont mentionnés dans le salon direction. */
+    public function staffMentions(): array
+    {
+        return $this->slot->interview->participants()
+            ->whereNotNull('discord_id')
+            ->pluck('discord_id')
+            ->all();
+    }
 }

@@ -5,15 +5,24 @@ namespace App\Services;
 use App\Enums\ApplicationStatus;
 use App\Enums\OpinionType;
 use App\Enums\OpinionValue;
+use App\Enums\SlotSide;
+use App\Enums\SlotStatus;
 use App\Exceptions\WorkflowException;
 use App\Models\Application;
+use App\Models\Interview;
+use App\Models\InterviewSlot;
 use App\Models\JobPost;
 use App\Models\Opinion;
 use App\Models\User;
 use App\Notifications\ApplicationAccepted;
 use App\Notifications\ApplicationRejected;
 use App\Notifications\ApplicationSubmitted;
+use App\Notifications\CounterProposalRefused;
+use App\Notifications\CounterProposed;
 use App\Notifications\FirstOpinionGiven;
+use App\Notifications\InterviewConfirmed;
+use App\Notifications\InterviewProposed;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -159,6 +168,231 @@ class ApplicationWorkflow
         $this->notifier->send(new ApplicationRejected($application, reason: $reason));
 
         return $application;
+    }
+
+    /**
+     * La direction propose le premier créneau d'entretien et désigne les participants.
+     *
+     * @param  list<int>  $participantIds
+     */
+    public function proposeInterview(
+        Application $application,
+        User $director,
+        CarbonInterface $startsAt,
+        int $durationMinutes,
+        ?string $locationOrLink,
+        array $participantIds,
+    ): InterviewSlot {
+        Gate::forUser($director)->authorize('proposeInterview', $application);
+        $this->requireFutureSlot($startsAt, $durationMinutes);
+
+        $participants = User::query()->interviewers()->whereKey($participantIds)->pluck('id');
+        if ($participants->isEmpty() || $participants->count() !== count(array_unique($participantIds))) {
+            throw new WorkflowException("Choisissez au moins un participant habilité à mener l'entretien.");
+        }
+
+        $slot = DB::transaction(function () use ($application, $director, $startsAt, $durationMinutes, $locationOrLink, $participants) {
+            $interview = Interview::firstOrCreate(['application_id' => $application->id]);
+            $interview->update(['location_or_link' => $locationOrLink]);
+            $interview->participants()->sync($participants);
+
+            $slot = $this->createSlot($interview, $director, SlotSide::Direction, $startsAt, $durationMinutes);
+
+            $this->transition(
+                $application,
+                from: ApplicationStatus::Accepted,
+                to: ApplicationStatus::InterviewProposed,
+                causer: $director,
+                event: 'interview_proposed',
+                description: 'Entretien proposé le '.$slot->shortLabel().' ('.$durationMinutes.' min)',
+                properties: ['slot_id' => $slot->id, 'starts_at' => $slot->starts_at->toIso8601String()],
+                candidateText: 'Entretien proposé le '.$slot->shortLabel(),
+            );
+
+            return $slot;
+        });
+
+        $this->notifier->send(new InterviewProposed($application, $slot));
+
+        return $slot;
+    }
+
+    /** Le candidat accepte le créneau proposé par la direction. */
+    public function candidateAcceptSlot(Application $application, User $candidate): InterviewSlot
+    {
+        Gate::forUser($candidate)->authorize('respondToSlot', $application);
+
+        $slot = $this->pendingSlot($application, SlotSide::Direction);
+
+        DB::transaction(function () use ($application, $candidate, $slot) {
+            $this->closeSlot($slot, $candidate, SlotStatus::Accepted);
+
+            $this->transition(
+                $application,
+                from: ApplicationStatus::InterviewProposed,
+                to: ApplicationStatus::InterviewConfirmed,
+                causer: $candidate,
+                event: 'slot_accepted',
+                description: 'Créneau du '.$slot->shortLabel().' accepté par le candidat',
+                properties: ['slot_id' => $slot->id],
+                candidateText: 'Créneau du '.$slot->shortLabel().' accepté — entretien confirmé',
+            );
+        });
+
+        $this->notifier->send(new InterviewConfirmed($application, $slot));
+
+        return $slot;
+    }
+
+    /** Le candidat refuse le créneau (motif obligatoire) et propose un autre horaire. */
+    public function candidateRefuseSlot(Application $application, User $candidate, string $reason, CarbonInterface $proposedStartsAt): InterviewSlot
+    {
+        Gate::forUser($candidate)->authorize('respondToSlot', $application);
+        $this->requireText($reason, 'Le motif du refus est obligatoire.');
+
+        $refused = $this->pendingSlot($application, SlotSide::Direction);
+        $this->requireFutureSlot($proposedStartsAt, $refused->duration_minutes);
+
+        $counter = DB::transaction(function () use ($application, $candidate, $reason, $proposedStartsAt, $refused) {
+            $this->closeSlot($refused, $candidate, SlotStatus::Refused, $reason);
+            $counter = $this->createSlot($refused->interview, $candidate, SlotSide::Candidate, $proposedStartsAt, $refused->duration_minutes);
+
+            $this->transition(
+                $application,
+                from: ApplicationStatus::InterviewProposed,
+                to: ApplicationStatus::CounterProposed,
+                causer: $candidate,
+                event: 'counter_proposed',
+                description: 'Créneau du '.$refused->shortLabel().' refusé par le candidat — motif : '.$reason.'. Contre-proposition : '.$counter->shortLabel(),
+                properties: ['refused_slot_id' => $refused->id, 'slot_id' => $counter->id, 'reason' => $reason],
+                candidateText: 'Créneau du '.$refused->shortLabel().' refusé — vous avez proposé le '.$counter->shortLabel(),
+            );
+
+            return $counter;
+        });
+
+        $this->notifier->send(new CounterProposed($application, $counter, $reason));
+
+        return $counter;
+    }
+
+    /** La direction accepte l'horaire proposé par le candidat. */
+    public function acceptCounterProposal(Application $application, User $director): InterviewSlot
+    {
+        Gate::forUser($director)->authorize('respondToCounterProposal', $application);
+
+        $slot = $this->pendingSlot($application, SlotSide::Candidate);
+        $this->requireFutureSlot($slot->starts_at, $slot->duration_minutes, 'Ce créneau est déjà passé : refusez-le et proposez-en un autre.');
+
+        DB::transaction(function () use ($application, $director, $slot) {
+            $this->closeSlot($slot, $director, SlotStatus::Accepted);
+
+            $this->transition(
+                $application,
+                from: ApplicationStatus::CounterProposed,
+                to: ApplicationStatus::InterviewConfirmed,
+                causer: $director,
+                event: 'counter_accepted',
+                description: 'Horaire du candidat ('.$slot->shortLabel().') accepté par la direction',
+                properties: ['slot_id' => $slot->id],
+                candidateText: 'Votre horaire du '.$slot->shortLabel().' est accepté — entretien confirmé',
+            );
+        });
+
+        $this->notifier->send(new InterviewConfirmed($application, $slot));
+
+        return $slot;
+    }
+
+    /** La direction refuse l'horaire du candidat (motif obligatoire) et propose un nouveau créneau. */
+    public function refuseCounterProposal(
+        Application $application,
+        User $director,
+        string $reason,
+        CarbonInterface $newStartsAt,
+        ?int $durationMinutes = null,
+    ): InterviewSlot {
+        Gate::forUser($director)->authorize('respondToCounterProposal', $application);
+        $this->requireText($reason, 'Le motif du refus est obligatoire.');
+
+        $refused = $this->pendingSlot($application, SlotSide::Candidate);
+        $durationMinutes ??= $refused->duration_minutes;
+        $this->requireFutureSlot($newStartsAt, $durationMinutes);
+
+        $slot = DB::transaction(function () use ($application, $director, $reason, $newStartsAt, $durationMinutes, $refused) {
+            $this->closeSlot($refused, $director, SlotStatus::Refused, $reason);
+            $slot = $this->createSlot($refused->interview, $director, SlotSide::Direction, $newStartsAt, $durationMinutes);
+
+            $this->transition(
+                $application,
+                from: ApplicationStatus::CounterProposed,
+                to: ApplicationStatus::InterviewProposed,
+                causer: $director,
+                event: 'counter_refused',
+                description: 'Horaire du candidat ('.$refused->shortLabel().') refusé — motif : '.$reason.'. Nouveau créneau : '.$slot->shortLabel(),
+                properties: ['refused_slot_id' => $refused->id, 'slot_id' => $slot->id, 'reason' => $reason],
+                candidateText: 'Votre horaire du '.$refused->shortLabel().' est refusé — motif : '.$reason.'. Nouveau créneau proposé le '.$slot->shortLabel(),
+            );
+
+            return $slot;
+        });
+
+        $this->notifier->send(new CounterProposalRefused($application, $slot, $reason));
+
+        return $slot;
+    }
+
+    protected function pendingSlot(Application $application, SlotSide $side): InterviewSlot
+    {
+        $slot = InterviewSlot::query()
+            ->where('status', SlotStatus::Pending)
+            ->whereHas('interview', fn ($q) => $q->where('application_id', $application->id))
+            ->first();
+
+        if (! $slot || $slot->proposed_by_side !== $side) {
+            throw new WorkflowException('Aucun créneau en attente de réponse.');
+        }
+
+        return $slot;
+    }
+
+    protected function createSlot(Interview $interview, User $author, SlotSide $side, CarbonInterface $startsAt, int $durationMinutes): InterviewSlot
+    {
+        if ($interview->pendingSlot()->exists()) {
+            throw new WorkflowException('Un créneau est déjà en attente de réponse pour cet entretien.');
+        }
+
+        return $interview->slots()->create([
+            'proposed_by' => $author->id,
+            'proposed_by_side' => $side,
+            'starts_at' => $startsAt,
+            'duration_minutes' => $durationMinutes,
+        ]);
+    }
+
+    protected function closeSlot(InterviewSlot $slot, User $responder, SlotStatus $status, ?string $reason = null): void
+    {
+        $slot->forceFill([
+            'status' => $status,
+            'refusal_reason' => $reason,
+            'responded_by' => $responder->id,
+            'responded_at' => now(),
+        ])->save();
+
+        if ($status === SlotStatus::Accepted) {
+            $slot->interview->forceFill(['confirmed_slot_id' => $slot->id])->save();
+        }
+    }
+
+    protected function requireFutureSlot(CarbonInterface $startsAt, int $durationMinutes, string $message = 'Le créneau doit être dans le futur.'): void
+    {
+        if ($startsAt->isPast()) {
+            throw new WorkflowException($message);
+        }
+
+        if ($durationMinutes < 10 || $durationMinutes > 480) {
+            throw new WorkflowException("La durée de l'entretien doit être comprise entre 10 minutes et 8 heures.");
+        }
     }
 
     protected function saveOpinion(Application $application, User $author, OpinionType $type, OpinionValue $value, string $comment): Opinion

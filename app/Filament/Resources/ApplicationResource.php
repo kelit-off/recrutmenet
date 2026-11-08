@@ -132,6 +132,13 @@ class ApplicationResource extends Resource
                                 ->hiddenLabel()
                                 ->view('filament.applications.opinions'),
                         ]),
+                    Infolists\Components\Section::make('Entretien — négociation du créneau')
+                        ->visible(fn (Application $record) => $record->interview !== null)
+                        ->schema([
+                            Infolists\Components\ViewEntry::make('interview')
+                                ->hiddenLabel()
+                                ->view('filament.applications.interview'),
+                        ]),
                 ]),
                 Infolists\Components\Group::make()->schema([
                     Infolists\Components\Section::make('Historique')

@@ -7,7 +7,9 @@ use App\Enums\OpinionValue;
 use App\Exceptions\WorkflowException;
 use App\Filament\Resources\ApplicationResource;
 use App\Models\Application;
+use App\Models\User;
 use App\Services\ApplicationWorkflow;
+use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions;
 use Filament\Forms;
@@ -50,6 +52,9 @@ class ViewApplication extends ViewRecord
             $this->firstOpinionAction(),
             $this->acceptAction(),
             $this->rejectAction(),
+            $this->proposeInterviewAction(),
+            $this->acceptCounterProposalAction(),
+            $this->refuseCounterProposalAction(),
         ];
     }
 
@@ -106,6 +111,117 @@ class ViewApplication extends ViewRecord
                 fn (ApplicationWorkflow $workflow) => $workflow->reject($this->record, auth()->user(), $data['reason']),
                 'Candidature refusée',
             ));
+    }
+
+    protected function proposeInterviewAction(): Actions\Action
+    {
+        return Actions\Action::make('proposeInterview')
+            ->label('Proposer un entretien')
+            ->icon('heroicon-o-calendar-days')
+            ->visible(fn () => $this->can('proposeInterview'))
+            ->modalHeading('Proposer un entretien')
+            ->modalSubmitActionLabel('Envoyer la proposition')
+            ->fillForm(fn () => [
+                'participants' => [auth()->id()],
+                'duration_minutes' => 45,
+                'location_or_link' => $this->record->interview?->location_or_link,
+            ])
+            ->form([
+                ...$this->slotFields(),
+                Forms\Components\TextInput::make('location_or_link')
+                    ->label('Lieu ou lien visio')
+                    ->placeholder('Salon vocal Discord, lien Meet, adresse…')
+                    ->maxLength(255),
+                Forms\Components\Select::make('participants')
+                    ->label('Participants')
+                    ->multiple()
+                    ->required()
+                    ->options(fn () => User::query()->interviewers()->orderBy('name')->pluck('name', 'id'))
+                    ->searchable()
+                    ->preload(),
+            ])
+            ->action(fn (array $data) => $this->run(
+                fn (ApplicationWorkflow $workflow) => $workflow->proposeInterview(
+                    $this->record,
+                    auth()->user(),
+                    CarbonImmutable::parse($data['starts_at']),
+                    (int) $data['duration_minutes'],
+                    $data['location_or_link'] ?? null,
+                    array_map('intval', $data['participants']),
+                ),
+                'Entretien proposé au candidat',
+            ));
+    }
+
+    protected function acceptCounterProposalAction(): Actions\Action
+    {
+        return Actions\Action::make('acceptCounterProposal')
+            ->label("Accepter l'horaire")
+            ->icon('heroicon-o-check-circle')
+            ->color('success')
+            ->visible(fn () => $this->can('respondToCounterProposal'))
+            ->requiresConfirmation()
+            ->modalHeading("Accepter l'horaire du candidat ?")
+            ->modalDescription(fn () => 'Créneau proposé : '.$this->record->interview?->pendingSlot?->longLabel())
+            ->action(fn () => $this->run(
+                fn (ApplicationWorkflow $workflow) => $workflow->acceptCounterProposal($this->record, auth()->user()),
+                'Entretien confirmé',
+            ));
+    }
+
+    protected function refuseCounterProposalAction(): Actions\Action
+    {
+        return Actions\Action::make('refuseCounterProposal')
+            ->label("Refuser l'horaire")
+            ->icon('heroicon-o-arrow-path')
+            ->color('danger')
+            ->visible(fn () => $this->can('respondToCounterProposal'))
+            ->modalHeading("Refuser l'horaire et proposer un nouveau créneau")
+            ->modalDescription(fn () => 'Horaire du candidat : '.$this->record->interview?->pendingSlot?->longLabel())
+            ->fillForm(fn () => ['duration_minutes' => $this->record->interview?->pendingSlot?->duration_minutes ?? 45])
+            ->form([
+                Forms\Components\Textarea::make('reason')
+                    ->label('Motif du refus')
+                    ->helperText('Communiqué au candidat.')
+                    ->required()
+                    ->rows(3)
+                    ->maxLength(2000),
+                ...$this->slotFields(),
+            ])
+            ->action(fn (array $data) => $this->run(
+                fn (ApplicationWorkflow $workflow) => $workflow->refuseCounterProposal(
+                    $this->record,
+                    auth()->user(),
+                    $data['reason'],
+                    CarbonImmutable::parse($data['starts_at']),
+                    (int) $data['duration_minutes'],
+                ),
+                'Nouveau créneau proposé au candidat',
+            ));
+    }
+
+    /**
+     * @return list<Forms\Components\Component>
+     */
+    protected function slotFields(): array
+    {
+        return [
+            Forms\Components\Grid::make(2)->schema([
+                Forms\Components\DateTimePicker::make('starts_at')
+                    ->label('Date et heure')
+                    ->required()
+                    ->seconds(false)
+                    ->minutesStep(5)
+                    ->native(false)
+                    ->displayFormat('d/m/Y H:i')
+                    ->after('now'),
+                Forms\Components\Select::make('duration_minutes')
+                    ->label('Durée')
+                    ->options([20 => '20 min', 30 => '30 min', 45 => '45 min', 60 => '1 h', 90 => '1 h 30', 120 => '2 h'])
+                    ->required()
+                    ->native(false),
+            ]),
+        ];
     }
 
     /**

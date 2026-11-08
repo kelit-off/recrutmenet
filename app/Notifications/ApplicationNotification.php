@@ -45,6 +45,16 @@ abstract class ApplicationNotification extends Notification implements ShouldQue
         return null;
     }
 
+    /**
+     * Identifiants Discord des membres de l'équipe à mentionner dans les salons internes.
+     *
+     * @return list<string>
+     */
+    public function staffMentions(): array
+    {
+        return [];
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable instanceof User ? ['database'] : [DiscordWebhookChannel::class];
@@ -87,6 +97,11 @@ abstract class ApplicationNotification extends Notification implements ShouldQue
             ]],
             'allowed_mentions' => ['parse' => []],
         ];
+
+        if (! $mention && ($staff = $this->staffMentions()) !== []) {
+            $payload['content'] = collect($staff)->map(fn (string $id) => '<@'.$id.'>')->join(' ');
+            $payload['allowed_mentions'] = ['users' => $staff];
+        }
 
         // Salon candidat : on mentionne la personne (le ping ne fonctionne que dans `content`).
         if ($mention) {
