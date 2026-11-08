@@ -55,7 +55,78 @@ class ViewApplication extends ViewRecord
             $this->proposeInterviewAction(),
             $this->acceptCounterProposalAction(),
             $this->refuseCounterProposalAction(),
+            $this->openInterviewAction(),
+            $this->interviewOpinionAction(),
+            $this->hrOpinionAction(),
+            $this->validateAction(),
         ];
+    }
+
+    protected function openInterviewAction(): Actions\Action
+    {
+        return Actions\Action::make('openInterview')
+            ->label(fn () => $this->can('writeReport') ? 'Rédiger le compte-rendu' : 'Page entretien')
+            ->icon('heroicon-o-document-text')
+            ->color('gray')
+            ->visible(fn () => $this->record->interview?->confirmed_slot_id !== null)
+            ->url(fn () => ApplicationResource::getUrl('interview', ['record' => $this->record]));
+    }
+
+    protected function interviewOpinionAction(): Actions\Action
+    {
+        return Actions\Action::make('interviewOpinion')
+            ->label('Donner mon avis')
+            ->icon('heroicon-o-chat-bubble-left-ellipsis')
+            ->color('gray')
+            ->visible(fn () => $this->can('giveInterviewOpinion'))
+            ->modalHeading("Mon avis d'entretien")
+            ->fillForm(fn () => $this->opinionFormData(OpinionType::Interview))
+            ->form($this->opinionForm())
+            ->action(fn (array $data) => $this->run(
+                fn (ApplicationWorkflow $workflow) => $workflow->giveInterviewOpinion($this->record, auth()->user(), OpinionValue::from($data['value']), $data['comment']),
+                'Avis enregistré',
+            ));
+    }
+
+    protected function hrOpinionAction(): Actions\Action
+    {
+        return Actions\Action::make('hrOpinion')
+            ->label('Donner mon avis (DRH)')
+            ->icon('heroicon-o-chat-bubble-left-ellipsis')
+            ->color('gray')
+            ->visible(fn () => $this->can('giveHrOpinion'))
+            ->modalHeading('Avis DRH')
+            ->modalDescription('Après lecture du compte-rendu et des avis. Obligatoire avant la validation.')
+            ->fillForm(fn () => $this->opinionFormData(OpinionType::Hr))
+            ->form($this->opinionForm())
+            ->action(fn (array $data) => $this->run(
+                fn (ApplicationWorkflow $workflow) => $workflow->giveHrOpinion($this->record, auth()->user(), OpinionValue::from($data['value']), $data['comment']),
+                'Avis DRH enregistré',
+            ));
+    }
+
+    protected function validateAction(): Actions\Action
+    {
+        return Actions\Action::make('validate')
+            ->label('Valider la décision (DRH)')
+            ->icon('heroicon-o-check-badge')
+            ->visible(fn () => $this->can('validate'))
+            ->modalHeading('Décision finale')
+            ->modalDescription(fn () => 'Places restantes sur l\'offre : '.$this->record->jobPost->positions_count.'. Un recrutement consomme une place ; l\'offre se ferme à 0.')
+            ->modalSubmitActionLabel('Valider')
+            ->form([
+                Forms\Components\ToggleButtons::make('decision')
+                    ->label('Décision')
+                    ->options(['hired' => 'Recruter', 'not_retained' => 'Non retenu'])
+                    ->colors(['hired' => 'success', 'not_retained' => 'danger'])
+                    ->icons(['hired' => 'heroicon-o-check', 'not_retained' => 'heroicon-o-x-mark'])
+                    ->inline()
+                    ->required(),
+            ])
+            ->action(fn (array $data) => $this->run(
+                fn (ApplicationWorkflow $workflow) => $workflow->validateRecruitment($this->record, auth()->user(), $data['decision'] === 'hired'),
+                'Décision enregistrée',
+            ));
     }
 
     protected function firstOpinionAction(): Actions\Action

@@ -38,3 +38,12 @@ Points ambigus ou écarts avec la spécification, et l'option retenue.
 - **Vues personnalisées du back-office** : petite feuille `resources/css/admin.css` (utilitaires Tailwind 4 sans preflight), car le CSS de Filament ne contient que ses propres classes.
 - **Contenu de démonstration orienté tech** (secteurs Développement, Plateforme & Cloud, Data & IA), contrairement aux exemples industriels des maquettes.
 - **Libellés candidat** : le candidat voit « En cours d'étude » tant que la direction n'a pas tranché ; il ne sait pas qu'un premier avis a été donné.
+
+## Entretien et décision
+
+- **Refus d'un créneau côté candidat** : formulaire qui se déplie dans la carte du rendez-vous (comme sur la maquette) plutôt qu'une fenêtre modale. Mêmes champs : motif obligatoire, date, heure. La durée reprend celle du créneau refusé.
+- **Compte-rendu** : rédigé et finalisé par les **participants** de l'entretien uniquement (permission `interviews.report` + participation). Brouillon sauvegardé par `wire:poll.10s` seulement s'il a changé. Une fois finalisé, il n'est plus modifiable.
+- **`interview_done`** : atteint à la finalisation du compte-rendu. Les participants peuvent encore donner ou modifier leur avis d'entretien ensuite.
+- **Notification supplémentaire** « Compte-rendu finalisé — validation DRH attendue » (salon direction + DRH), pour signaler qu'une décision est attendue.
+- **Validation DRH** : impossible tant que le DRH n'a pas donné son propre avis `hr`.
+- **Offre fermée à 0 place** : les autres candidatures en cours sur l'offre ne sont pas modifiées automatiquement ; la direction ou le DRH les traitent.

@@ -139,8 +139,32 @@ class ApplicationResource extends Resource
                                 ->hiddenLabel()
                                 ->view('filament.applications.interview'),
                         ]),
+                    Infolists\Components\Section::make("Compte-rendu de l'entretien")
+                        ->visible(fn (Application $record) => filled($record->interview?->report))
+                        ->description(fn (Application $record) => $record->interview->isReportFinalized()
+                            ? 'Finalisé le '.$record->interview->report_finalized_at->format('d/m/Y à H:i')
+                            : 'Brouillon en cours de rédaction')
+                        ->schema([
+                            Infolists\Components\TextEntry::make('interview.report')
+                                ->hiddenLabel()
+                                ->html()
+                                ->prose(),
+                        ]),
                 ]),
                 Infolists\Components\Group::make()->schema([
+                    Infolists\Components\Section::make('Validation finale')
+                        ->description('Réservée au DRH, après lecture du compte-rendu et des avis.')
+                        ->visible(fn (Application $record) => in_array($record->status, [ApplicationStatus::InterviewDone, ApplicationStatus::Hired, ApplicationStatus::NotRetained], true))
+                        ->schema([
+                            Infolists\Components\TextEntry::make('status')
+                                ->label('Décision')
+                                ->badge()
+                                ->formatStateUsing(fn (ApplicationStatus $state) => $state === ApplicationStatus::InterviewDone ? 'En attente du DRH' : $state->getLabel()),
+                            Infolists\Components\TextEntry::make('validator.name')
+                                ->label('Validée par')
+                                ->visible(fn (Application $record) => $record->validated_at !== null)
+                                ->suffix(fn (Application $record) => ' · '.$record->validated_at?->format('d/m/Y H:i')),
+                        ]),
                     Infolists\Components\Section::make('Historique')
                         ->schema([
                             Infolists\Components\ViewEntry::make('history')
@@ -157,6 +181,7 @@ class ApplicationResource extends Resource
         return [
             'index' => Pages\ListApplications::route('/'),
             'view' => Pages\ViewApplication::route('/{record}'),
+            'interview' => Pages\ManageInterview::route('/{record}/entretien'),
         ];
     }
 }

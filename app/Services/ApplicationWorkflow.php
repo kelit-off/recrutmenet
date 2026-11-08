@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\ApplicationStatus;
+use App\Enums\JobPostStatus;
 use App\Enums\OpinionType;
 use App\Enums\OpinionValue;
 use App\Enums\SlotSide;
@@ -22,6 +23,8 @@ use App\Notifications\CounterProposed;
 use App\Notifications\FirstOpinionGiven;
 use App\Notifications\InterviewConfirmed;
 use App\Notifications\InterviewProposed;
+use App\Notifications\RecruitmentValidated;
+use App\Notifications\ReportFinalized;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -340,6 +343,129 @@ class ApplicationWorkflow
         $this->notifier->send(new CounterProposalRefused($application, $slot, $reason));
 
         return $slot;
+    }
+
+    /** Sauvegarde (automatique ou manuelle) du brouillon de compte-rendu : pas de changement de statut, pas d'historique. */
+    public function saveReportDraft(Application $application, User $author, ?string $report): Interview
+    {
+        Gate::forUser($author)->authorize('writeReport', $application);
+
+        $interview = $application->interview;
+        $interview->disableLogging();
+        $interview->update(['report' => $report]);
+        $interview->enableLogging();
+
+        return $interview;
+    }
+
+    /** Finalise le compte-rendu : l'entretien passe à « réalisé » et le compte-rendu n'est plus modifiable. */
+    public function finalizeReport(Application $application, User $author, ?string $report): Interview
+    {
+        Gate::forUser($author)->authorize('writeReport', $application);
+        $this->requireText(strip_tags((string) $report), 'Le compte-rendu est vide.');
+
+        $interview = DB::transaction(function () use ($application, $author, $report) {
+            $interview = $application->interview;
+            $interview->forceFill(['report' => $report, 'report_finalized_at' => now()])->save();
+
+            $this->transition(
+                $application,
+                from: ApplicationStatus::InterviewConfirmed,
+                to: ApplicationStatus::InterviewDone,
+                causer: $author,
+                event: 'report_finalized',
+                description: 'Compte-rendu d\'entretien finalisé',
+                candidateText: 'Entretien réalisé',
+            );
+
+            return $interview;
+        });
+
+        $this->notifier->send(new ReportFinalized($application, $interview->confirmedSlot));
+
+        return $interview;
+    }
+
+    /** Avis d'un participant à l'issue de l'entretien. */
+    public function giveInterviewOpinion(Application $application, User $participant, OpinionValue $value, string $comment): Opinion
+    {
+        Gate::forUser($participant)->authorize('giveInterviewOpinion', $application);
+        $this->requireText($comment, 'Le commentaire est obligatoire.');
+
+        return DB::transaction(function () use ($application, $participant, $value, $comment) {
+            $opinion = $this->saveOpinion($application, $participant, OpinionType::Interview, $value, $comment);
+            $this->log($application, $participant, 'interview_opinion', 'Avis d\'entretien : '.$value->getLabel().' — '.$comment, [
+                'opinion' => $value->value,
+            ]);
+
+            return $opinion;
+        });
+    }
+
+    /** Avis du DRH, préalable obligatoire à la validation. */
+    public function giveHrOpinion(Application $application, User $hr, OpinionValue $value, string $comment): Opinion
+    {
+        Gate::forUser($hr)->authorize('giveHrOpinion', $application);
+        $this->requireText($comment, 'Le commentaire est obligatoire.');
+
+        return DB::transaction(function () use ($application, $hr, $value, $comment) {
+            $opinion = $this->saveOpinion($application, $hr, OpinionType::Hr, $value, $comment);
+            $this->log($application, $hr, 'hr_opinion', 'Avis DRH : '.$value->getLabel().' — '.$comment, [
+                'opinion' => $value->value,
+            ]);
+
+            return $opinion;
+        });
+    }
+
+    /**
+     * Décision finale du DRH. Un recrutement consomme une place de l'offre, qui se ferme à 0.
+     */
+    public function validateRecruitment(Application $application, User $hr, bool $hired): Application
+    {
+        Gate::forUser($hr)->authorize('validate', $application);
+
+        DB::transaction(function () use ($application, $hr, $hired) {
+            $this->transition(
+                $application,
+                from: ApplicationStatus::InterviewDone,
+                to: $hired ? ApplicationStatus::Hired : ApplicationStatus::NotRetained,
+                causer: $hr,
+                event: $hired ? 'hired' : 'not_retained',
+                description: $hired ? 'Recrutement validé par le DRH' : 'Candidat non retenu (décision DRH)',
+                attributes: ['validated_by' => $hr->id, 'validated_at' => now()],
+                candidateText: $hired ? 'Recrutement validé' : 'Candidature non retenue',
+            );
+
+            if ($hired) {
+                $this->consumePosition($application, $hr);
+            }
+        });
+
+        $this->notifier->send(new RecruitmentValidated($application));
+
+        return $application;
+    }
+
+    protected function consumePosition(Application $application, User $hr): void
+    {
+        /** @var JobPost $jobPost */
+        $jobPost = JobPost::withTrashed()->lockForUpdate()->findOrFail($application->job_post_id);
+        $jobPost->positions_count = max(0, $jobPost->positions_count - 1);
+
+        if ($jobPost->positions_count === 0) {
+            $jobPost->status = JobPostStatus::Closed;
+        }
+
+        $jobPost->save();
+
+        if ($jobPost->status === JobPostStatus::Closed) {
+            activity('job_post')
+                ->performedOn($jobPost)
+                ->causedBy($hr)
+                ->event('closed')
+                ->log('Offre « '.$jobPost->title.' » fermée automatiquement : toutes les places sont pourvues');
+        }
     }
 
     protected function pendingSlot(Application $application, SlotSide $side): InterviewSlot
