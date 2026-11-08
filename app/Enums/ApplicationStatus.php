@@ -48,6 +48,47 @@ enum ApplicationStatus: string implements HasColor, HasLabel
         };
     }
 
+    /** Libellé affiché au candidat : il ne voit rien des étapes internes (premier avis, etc.). */
+    public function candidateLabel(): string
+    {
+        return match ($this) {
+            self::Pending, self::FirstOpinionGiven => "En cours d'étude",
+            self::Accepted => 'Acceptée — entretien à planifier',
+            self::InterviewProposed => 'Entretien proposé',
+            self::CounterProposed => 'En attente de la direction',
+            self::InterviewConfirmed => 'Entretien confirmé',
+            self::InterviewDone => 'Entretien réalisé — décision en cours',
+            self::Hired => 'Recrutement validé',
+            self::NotRetained => 'Non retenue',
+            self::Rejected => 'Refusée',
+            self::Withdrawn => 'Retirée',
+        };
+    }
+
+    public function candidateColor(): string
+    {
+        return match ($this) {
+            self::Pending, self::FirstOpinionGiven => 'gray',
+            self::InterviewDone, self::CounterProposed => 'info',
+            default => $this->getColor(),
+        };
+    }
+
+    /**
+     * Étape atteinte dans la frise du candidat (1 à 5) :
+     * envoyée, dossier étudié, entretien planifié, entretien réalisé, décision.
+     */
+    public function candidateStep(): int
+    {
+        return match ($this) {
+            self::Pending, self::FirstOpinionGiven, self::Withdrawn => 1,
+            self::Accepted, self::Rejected, self::InterviewProposed, self::CounterProposed => 2,
+            self::InterviewConfirmed => 3,
+            self::InterviewDone => 4,
+            self::Hired, self::NotRetained => 5,
+        };
+    }
+
     /**
      * Statuts qui libèrent la contrainte d'unicité : le candidat peut postuler de nouveau.
      *

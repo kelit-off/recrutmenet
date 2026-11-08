@@ -15,8 +15,14 @@ use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirect;
 
 class DiscordAuthController extends Controller
 {
-    public function redirect(): SymfonyRedirect
+    public function redirect(Request $request): SymfonyRedirect
     {
+        // Retour après connexion (ex. la fiche offre) : chemin relatif uniquement, pas de redirection ouverte.
+        $back = (string) $request->query('retour', '');
+        if (str_starts_with($back, '/') && ! str_starts_with($back, '//') && ! str_contains($back, '\\')) {
+            $request->session()->put('url.intended', url($back));
+        }
+
         return Socialite::driver('discord')->scopes(['identify', 'email'])->redirect();
     }
 

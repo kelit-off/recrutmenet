@@ -70,3 +70,20 @@
 [x-cloak] {
     display: none !important;
 }
+
+/* Description Markdown des offres (pas de plugin typography). */
+.rich-text {
+    @apply flex flex-col gap-3 text-[15px] leading-relaxed text-body;
+
+    & h1, & h2, & h3 { @apply mt-2 font-semibold text-ink; }
+    & h1, & h2 { @apply text-lg; }
+    & h3 { @apply text-base; }
+    & ul { @apply list-disc pl-5; }
+    & ol { @apply list-decimal pl-5; }
+    & li + li { @apply mt-1; }
+    & a { @apply font-medium text-accent underline hover:text-accent-dark; }
+    & code { @apply rounded bg-[#f2f4f7] px-1 py-0.5 font-mono text-[13px]; }
+    & pre { @apply overflow-x-auto rounded-lg bg-ink p-4 text-[13px] text-white; }
+    & pre code { @apply bg-transparent p-0 text-white; }
+    & strong { @apply font-semibold text-ink; }
+}

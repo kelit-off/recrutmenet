@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Spatie\Activitylog\LogOptions;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
@@ -89,6 +91,22 @@ class Application extends Model
         return $this->opinions->first(
             fn (Opinion $opinion) => $opinion->user_id === $user->id && $opinion->type === $type,
         );
+    }
+
+    /**
+     * Frise simplifiée du candidat : uniquement les entrées marquées visibles (statuts et créneaux).
+     *
+     * @return Collection<int, Activity>
+     */
+    public function candidateTimeline(): Collection
+    {
+        return $this->activities()
+            ->where('log_name', 'workflow')
+            ->oldest()
+            ->oldest('id')
+            ->get()
+            ->filter(fn (Activity $activity) => filled($activity->getExtraProperty('candidate')))
+            ->values();
     }
 
     public function isActive(): bool
