@@ -13,6 +13,9 @@ Route::middleware('guest')->group(function () {
     Route::get('/auth/discord/callback', [DiscordAuthController::class, 'callback'])->name('auth.discord.callback');
 });
 
+// Provisoire : remplacé par le composant Livewire à l'étape 3.
+Route::view('/mes-candidatures', 'home')->middleware('auth')->name('applications.index');
+
 Route::post('/deconnexion', [DiscordAuthController::class, 'logout'])->middleware('auth')->name('logout');
 
 if (app()->environment('local')) {

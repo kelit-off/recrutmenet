@@ -1,75 +1,77 @@
 @props(['title' => null])
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full bg-gray-50">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ? $title.' — ' : '' }}{{ config('app.name') }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="h-full font-sans text-gray-900 antialiased">
-<div class="flex min-h-full flex-col">
-    <header class="border-b border-gray-200 bg-white">
-        <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-            <div class="flex items-center gap-6">
-                <a href="{{ route('home') }}" class="text-lg font-semibold text-brand-600">{{ config('app.name') }}</a>
-                <nav class="hidden items-center gap-4 text-sm sm:flex">
-                    <a href="{{ route('home') }}" @class(['hover:text-brand-600', 'font-medium text-brand-600' => request()->routeIs('home', 'jobs.*')])>Offres</a>
-                    @auth
-                        <a href="{{ route('applications.index') }}" @class(['hover:text-brand-600', 'font-medium text-brand-600' => request()->routeIs('applications.*')])>Mes candidatures</a>
-                    @endauth
-                </nav>
-            </div>
+<body class="min-h-screen bg-canvas font-sans text-ink antialiased">
+<div class="flex min-h-screen flex-col">
+    <header class="border-b border-line bg-white">
+        <div class="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+            <a href="{{ route('home') }}" class="flex items-center gap-2.5">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-bold text-white">R</span>
+                <span class="text-base font-bold">{{ config('app.name') }}</span>
+            </a>
 
-            <div class="flex items-center gap-3">
+            <nav aria-label="Navigation" class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('home') }}"
+                   @class(['flex min-h-11 items-center px-3 text-sm', 'font-semibold text-accent-ink' => request()->routeIs('home', 'jobs.*'), 'text-body hover:text-accent' => ! request()->routeIs('home', 'jobs.*')])>Offres</a>
+
                 @auth
-                    <livewire:notification-bell />
+                    @php($user = auth()->user())
+                    <a href="{{ route('applications.index') }}"
+                       @class(['flex min-h-11 items-center px-3 text-sm', 'font-semibold text-accent-ink' => request()->routeIs('applications.*'), 'text-body hover:text-accent' => ! request()->routeIs('applications.*')])>Mes candidatures</a>
 
-                    @if (auth()->user()->canAccessPanel(filament()->getDefaultPanel()))
-                        <a href="/admin" class="hidden rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 sm:inline-block">Back-office</a>
+                    @if ($user->canAccessPanel(filament()->getDefaultPanel()))
+                        <a href="/admin" class="flex min-h-11 items-center px-3 text-sm text-body hover:text-accent">Back-office</a>
                     @endif
 
-                    <div x-data="{ open: false }" class="relative">
-                        <button type="button" @click="open = !open" class="flex items-center gap-2 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-500">
-                            @if (auth()->user()->avatar)
-                                <img src="{{ auth()->user()->avatar }}" alt="" class="h-8 w-8 rounded-full">
-                            @else
-                                <span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-sm font-medium text-brand-700">{{ mb_substr(auth()->user()->name, 0, 1) }}</span>
-                            @endif
-                            <span class="hidden text-sm sm:inline">{{ auth()->user()->name }}</span>
+                    <livewire:notification-bell />
+
+                    <div x-data="{ open: false }" class="relative border-l border-line pl-2">
+                        <button type="button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu"
+                                class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                            <x-avatar :user="$user" />
+                            <span class="hidden text-sm font-semibold sm:inline">{{ $user->discord_username ? '@'.$user->discord_username : $user->name }}</span>
                         </button>
-                        <div x-show="open" x-cloak @click.outside="open = false" class="absolute right-0 z-20 mt-2 w-48 rounded-md border border-gray-200 bg-white py-1 shadow-lg">
-                            <a href="{{ route('applications.index') }}" class="block px-4 py-2 text-sm hover:bg-gray-50 sm:hidden">Mes candidatures</a>
-                            @if (auth()->user()->canAccessPanel(filament()->getDefaultPanel()))
-                                <a href="/admin" class="block px-4 py-2 text-sm hover:bg-gray-50 sm:hidden">Back-office</a>
-                            @endif
+                        <div x-show="open" x-cloak @click.outside="open = false" @keydown.escape.window="open = false"
+                             class="absolute right-0 z-30 mt-2 w-52 rounded-lg border border-line bg-white py-1 shadow-lg" role="menu">
+                            <p class="border-b border-line-soft px-4 py-2 text-xs text-muted">{{ $user->name }}</p>
                             <form method="POST" action="{{ route('logout') }}">
                                 @csrf
-                                <button type="submit" class="block w-full px-4 py-2 text-left text-sm hover:bg-gray-50">Se déconnecter</button>
+                                <button type="submit" role="menuitem" class="block w-full cursor-pointer px-4 py-2.5 text-left text-sm text-body hover:bg-canvas">Se déconnecter</button>
                             </form>
                         </div>
                     </div>
                 @else
-                    <a href="{{ route('login') }}" class="rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-600">Se connecter</a>
+                    <a href="{{ route('login') }}" class="btn-discord">
+                        <x-icon.discord class="h-5 w-5" />
+                        Se connecter avec Discord
+                    </a>
                 @endauth
-            </div>
+            </nav>
         </div>
     </header>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+    <main class="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-6 px-4 pt-9 pb-16 sm:px-6">
         @foreach (['success' => 'border-green-200 bg-green-50 text-green-800', 'error' => 'border-red-200 bg-red-50 text-red-800'] as $key => $classes)
             @if (session($key))
-                <div class="mb-6 rounded-md border px-4 py-3 text-sm {{ $classes }}">{{ session($key) }}</div>
+                <div role="status" class="rounded-xl border px-5 py-4 text-sm font-medium {{ $classes }}">{{ session($key) }}</div>
             @endif
         @endforeach
 
         {{ $slot }}
     </main>
 
-    <footer class="border-t border-gray-200 bg-white py-4 text-center text-xs text-gray-500">
-        {{ config('app.name') }} — {{ now()->year }}
+    <footer class="border-t border-line bg-white py-4 text-center text-xs text-muted">
+        {{ config('app.name') }} · {{ now()->year }}
     </footer>
 </div>
 @livewireScripts
