@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ActivityPresenter;
 use Database\Factories\SectorFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -51,6 +52,7 @@ class Sector extends Model
             ->logOnly(['name', 'description', 'manager_id'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('sector');
+            ->useLogName('sector')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Secteur', $event));
     }
 }

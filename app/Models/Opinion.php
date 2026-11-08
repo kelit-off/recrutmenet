@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\OpinionType;
 use App\Enums\OpinionValue;
+use App\Support\ActivityPresenter;
 use Database\Factories\OpinionFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -52,6 +53,7 @@ class Opinion extends Model
             ->logOnly(['type', 'value', 'comment'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('opinion');
+            ->useLogName('opinion')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Avis', $event));
     }
 }

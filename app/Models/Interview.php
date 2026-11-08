@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\SlotStatus;
+use App\Support\ActivityPresenter;
 use Database\Factories\InterviewFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -80,6 +81,7 @@ class Interview extends Model
             ->logOnly(['location_or_link', 'report_finalized_at', 'confirmed_slot_id'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('interview');
+            ->useLogName('interview')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Entretien', $event));
     }
 }

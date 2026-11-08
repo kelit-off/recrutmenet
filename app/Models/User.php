@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Permission;
 use App\Enums\Role;
+use App\Support\ActivityPresenter;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasAvatar;
@@ -124,6 +125,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
             ->logOnly(['name', 'email', 'sector_id'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('user');
+            ->useLogName('user')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Utilisateur', $event));
     }
 }

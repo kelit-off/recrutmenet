@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ApplicationStatus;
 use App\Enums\OpinionType;
+use App\Support\ActivityPresenter;
 use Database\Factories\ApplicationFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -139,6 +140,7 @@ class Application extends Model
             ->logOnly(['status', 'rejection_reason', 'decided_by', 'validated_by'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('application');
+            ->useLogName('application')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Candidature', $event));
     }
 }

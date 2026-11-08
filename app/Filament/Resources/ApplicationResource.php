@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\ApplicationStatus;
 use App\Enums\OpinionType;
 use App\Enums\OpinionValue;
+use App\Enums\Permission;
 use App\Filament\Resources\ApplicationResource\Pages;
 use App\Models\Application;
 use Filament\Infolists;
@@ -166,6 +167,7 @@ class ApplicationResource extends Resource
                                 ->suffix(fn (Application $record) => ' · '.$record->validated_at?->format('d/m/Y H:i')),
                         ]),
                     Infolists\Components\Section::make('Historique')
+                        ->visible(fn () => auth()->user()->can(Permission::HistoryView->value))
                         ->schema([
                             Infolists\Components\ViewEntry::make('history')
                                 ->hiddenLabel()

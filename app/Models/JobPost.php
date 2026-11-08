@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\JobPostStatus;
+use App\Support\ActivityPresenter;
 use Database\Factories\JobPostFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -137,6 +138,7 @@ class JobPost extends Model
             ->logOnly(['title', 'sector_id', 'location', 'contract_type', 'positions_count', 'status', 'opens_at', 'closes_at'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('job_post');
+            ->useLogName('job_post')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Offre', $event));
     }
 }

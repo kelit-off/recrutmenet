@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\SlotSide;
 use App\Enums\SlotStatus;
+use App\Support\ActivityPresenter;
 use Database\Factories\InterviewSlotFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -85,6 +86,7 @@ class InterviewSlot extends Model
             ->logOnly(['starts_at', 'duration_minutes', 'status', 'refusal_reason'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
-            ->useLogName('interview_slot');
+            ->useLogName('interview_slot')
+            ->setDescriptionForEvent(fn (string $event) => ActivityPresenter::modelDescription('Créneau', $event));
     }
 }
