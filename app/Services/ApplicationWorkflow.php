@@ -3,11 +3,19 @@
 namespace App\Services;
 
 use App\Enums\ApplicationStatus;
+use App\Enums\OpinionType;
+use App\Enums\OpinionValue;
 use App\Exceptions\WorkflowException;
 use App\Models\Application;
 use App\Models\JobPost;
+use App\Models\Opinion;
 use App\Models\User;
+use App\Notifications\ApplicationAccepted;
+use App\Notifications\ApplicationRejected;
+use App\Notifications\ApplicationSubmitted;
+use App\Notifications\FirstOpinionGiven;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Seul point de modification du statut d'une candidature.
@@ -16,12 +24,14 @@ use Illuminate\Support\Facades\DB;
  */
 class ApplicationWorkflow
 {
+    public function __construct(private readonly DiscordNotifier $notifier) {}
+
     /**
      * @param  array{motivation: string, experience: string, availability: string}  $data
      */
     public function submit(User $candidate, JobPost $jobPost, array $data): Application
     {
-        return DB::transaction(function () use ($candidate, $jobPost, $data) {
+        $application = DB::transaction(function () use ($candidate, $jobPost, $data) {
             $jobPost = JobPost::query()->lockForUpdate()->findOrFail($jobPost->id);
 
             if (! $jobPost->isOpenForApplications()) {
@@ -53,6 +63,10 @@ class ApplicationWorkflow
 
             return $application;
         });
+
+        $this->notifier->send(new ApplicationSubmitted($application));
+
+        return $application;
     }
 
     public function withdraw(Application $application, User $candidate): Application
@@ -74,6 +88,92 @@ class ApplicationWorkflow
             description: 'Candidature retirée par le candidat',
             candidateText: 'Candidature retirée',
         );
+    }
+
+    /** Premier avis du responsable de secteur sur le dossier. */
+    public function giveFirstOpinion(Application $application, User $manager, OpinionValue $value, string $comment): Opinion
+    {
+        Gate::forUser($manager)->authorize('giveFirstOpinion', $application);
+        $this->requireText($comment, 'Le commentaire est obligatoire.');
+
+        $opinion = DB::transaction(function () use ($application, $manager, $value, $comment) {
+            $opinion = $this->saveOpinion($application, $manager, OpinionType::First, $value, $comment);
+
+            $this->transition(
+                $application,
+                from: [ApplicationStatus::Pending, ApplicationStatus::FirstOpinionGiven],
+                to: ApplicationStatus::FirstOpinionGiven,
+                causer: $manager,
+                event: 'first_opinion',
+                description: 'Premier avis : '.$value->getLabel().' — '.$comment,
+                properties: ['opinion' => $value->value],
+            );
+
+            return $opinion;
+        });
+
+        $this->notifier->send(new FirstOpinionGiven($application));
+
+        return $opinion;
+    }
+
+    /** Tri : la direction retient la candidature pour un entretien. */
+    public function accept(Application $application, User $director): Application
+    {
+        Gate::forUser($director)->authorize('decide', $application);
+
+        $this->transition(
+            $application,
+            from: [ApplicationStatus::Pending, ApplicationStatus::FirstOpinionGiven],
+            to: ApplicationStatus::Accepted,
+            causer: $director,
+            event: 'accepted',
+            description: 'Candidature acceptée pour un entretien',
+            attributes: ['decided_by' => $director->id, 'decided_at' => now(), 'rejection_reason' => null],
+            candidateText: 'Candidature acceptée pour un entretien',
+        );
+
+        $this->notifier->send(new ApplicationAccepted($application));
+
+        return $application;
+    }
+
+    /** Tri : la direction refuse la candidature, motif obligatoire. */
+    public function reject(Application $application, User $director, string $reason): Application
+    {
+        Gate::forUser($director)->authorize('decide', $application);
+        $this->requireText($reason, 'Le motif du refus est obligatoire.');
+
+        $this->transition(
+            $application,
+            from: [ApplicationStatus::Pending, ApplicationStatus::FirstOpinionGiven],
+            to: ApplicationStatus::Rejected,
+            causer: $director,
+            event: 'rejected',
+            description: 'Candidature refusée — motif : '.$reason,
+            attributes: ['decided_by' => $director->id, 'decided_at' => now(), 'rejection_reason' => $reason],
+            properties: ['reason' => $reason],
+            candidateText: 'Candidature refusée — motif : '.$reason,
+        );
+
+        $this->notifier->send(new ApplicationRejected($application, reason: $reason));
+
+        return $application;
+    }
+
+    protected function saveOpinion(Application $application, User $author, OpinionType $type, OpinionValue $value, string $comment): Opinion
+    {
+        return Opinion::updateOrCreate(
+            ['application_id' => $application->id, 'user_id' => $author->id, 'type' => $type],
+            ['value' => $value, 'comment' => trim($comment)],
+        );
+    }
+
+    protected function requireText(?string $text, string $message): void
+    {
+        if (blank($text)) {
+            throw new WorkflowException($message);
+        }
     }
 
     /**

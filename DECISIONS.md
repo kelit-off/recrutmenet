@@ -18,3 +18,23 @@ Points ambigus ou écarts avec la spécification, et l'option retenue.
 - **`users.email` nullable** : Discord peut ne pas renvoyer d'e-mail (compte non vérifié).
 - **Rôles stockés en français** (`Membre`, `Responsable de secteur`, `Direction`, `DRH`, `Admin`), via l'enum `App\Enums\Role`.
 - **Historique du compte-rendu** : le texte du compte-rendu (`interviews.report`), sauvegardé toutes les 10 s, n'est pas journalisé à chaque sauvegarde. Seule la finalisation l'est.
+
+## Workflow et droits
+
+- **Policies « capacité + statut »** : chaque capacité de `ApplicationPolicy` (`decide`, `proposeInterview`, `validate`…) vérifie la permission, la visibilité **et** le statut. Les boutons Filament utilisent `visible()` sur ces capacités, et `ApplicationWorkflow` les revérifie (`Gate::forUser()->authorize()`) en plus de l'état de départ.
+- **Premier avis modifiable** : tant que la direction n'a pas tranché, le responsable peut revoir son premier avis (mise à jour, pas de doublon).
+- **Accès à une candidature hors périmètre** : 403 (et non 404), la fiche est résolue hors du filtre de la liste puis refusée par la policy.
+
+## Notifications
+
+- **Salon candidat** : `DISCORD_WEBHOOK_CANDIDATES` (optionnel). Une mention `<@id>` n'envoie de ping que dans le champ `content`, pas dans un embed : la mention est donc dans `content`, avec `allowed_mentions` limité au candidat.
+- **Webhooks identiques** : si deux salons partagent la même URL (par ex. direction = DRH), un seul message est envoyé.
+- **Envoi après commit** (`afterCommit`) : aucune notification pour une transition annulée.
+
+## Interface
+
+- **Maquettes** (canvas « App recrutement — maquettes ») : tokens repris tels quels (Inter, fond `#F6F7F9`, accent `#4338CA`, bouton Discord `#5865F2`). Filament reste en Indigo, mode clair uniquement.
+- **Historique de la fiche candidature** : affiché dans la colonne latérale comme sur la maquette, plutôt que dans un onglet séparé.
+- **Vues personnalisées du back-office** : petite feuille `resources/css/admin.css` (utilitaires Tailwind 4 sans preflight), car le CSS de Filament ne contient que ses propres classes.
+- **Contenu de démonstration orienté tech** (secteurs Développement, Plateforme & Cloud, Data & IA), contrairement aux exemples industriels des maquettes.
+- **Libellés candidat** : le candidat voit « En cours d'étude » tant que la direction n'a pas tranché ; il ne sait pas qu'un premier avis a été donné.
