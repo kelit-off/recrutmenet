@@ -6,6 +6,7 @@ use App\Http\Responses\LogoutResponse;
 use App\Policies\RolePolicy;
 use Carbon\CarbonImmutable;
 use Filament\Http\Responses\Auth\Contracts\LogoutResponse as LogoutResponseContract;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -31,6 +32,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        // Lu depuis la config (et non env()) pour rester valable avec `php artisan optimize`.
+        if ($proxies = config('app.trusted_proxies')) {
+            TrustProxies::at($proxies);
+        }
 
         Event::listen(SocialiteWasCalled::class, [DiscordExtendSocialite::class, 'handle']);
 

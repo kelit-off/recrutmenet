@@ -97,6 +97,13 @@ return [
 
     'cipher' => 'AES-256-CBC',
 
+    /*
+    | Proxies de confiance (IP ou CIDR séparés par des virgules), uniquement si un reverse proxy
+    | ou un load balancer est placé devant Nginx. Vide = aucun : Nginx sert directement en HTTPS.
+    */
+
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', ''))))),
+
     'key' => env('APP_KEY'),
 
     'previous_keys' => [

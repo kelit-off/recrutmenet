@@ -154,9 +154,82 @@ app/Filament               Back-office (ressources, pages Dashboard / Synthèse 
 app/Livewire               Espace membre
 app/Support                RecruitmentMetrics (indicateurs), ActivityPresenter (journal)
 database/seeders           Rôles, permissions, démo
-deploy/k8s                 Manifests K3s
+deploy                     Nginx, Supervisor, script de mise à jour
 ```
 
-## Déploiement
+## Déploiement sur un serveur
 
-Image Docker unique (FrankenPHP, `Dockerfile`) et manifests K3s (app, worker de queue, CronJob du scheduler, Job de migration, Service, Ingress Traefik, Secret) : voir [deploy/k8s/README.md](deploy/k8s/README.md).
+Installation directe sur un serveur Linux (exemple : Debian/Ubuntu), sans conteneur.
+
+### Prérequis
+
+- PHP 8.3 + PHP-FPM, extensions `pdo_pgsql`, `intl`, `mbstring`, `bcmath`, `zip`, `curl`, `xml`
+- PostgreSQL 16
+- Nginx, Certbot (HTTPS)
+- Composer 2, Node.js 22 (compilation des assets)
+- Supervisor (worker de queue)
+
+### Première installation
+
+```bash
+sudo mkdir -p /var/www/recrutement && sudo chown $USER:www-data /var/www/recrutement
+git clone <dépôt> /var/www/recrutement && cd /var/www/recrutement
+
+cp .env.example .env              # APP_ENV=production, APP_DEBUG=false, APP_URL=https://…, base, Discord
+composer install --no-dev --optimize-autoloader
+php artisan key:generate
+npm ci && npm run build
+
+php artisan migrate --force
+php artisan db:seed --class=RolesAndPermissionsSeeder --force
+php artisan optimize && php artisan filament:optimize
+
+sudo chown -R $USER:www-data storage bootstrap/cache
+sudo chmod -R ug+rwX storage bootstrap/cache
+```
+
+En production, `.env` doit contenir au minimum `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` en `https://`, `SESSION_SECURE_COOKIE=true`, les accès PostgreSQL et les variables Discord. Ne lancez jamais `db:seed` sans `--class` en production : le seeder de démo est ignoré en production, mais mieux vaut être explicite.
+
+### Nginx
+
+Copiez [deploy/nginx/recrutement.conf](deploy/nginx/recrutement.conf) dans `/etc/nginx/sites-available/`, adaptez le domaine, le chemin et la version de PHP-FPM, puis :
+
+```bash
+sudo ln -s /etc/nginx/sites-available/recrutement.conf /etc/nginx/sites-enabled/
+sudo certbot --nginx -d recrutement.example.com
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Si un autre reverse proxy ou un load balancer est placé devant Nginx, renseignez son IP dans `TRUSTED_PROXIES` ; sinon laissez la variable vide.
+
+### Worker de queue (Supervisor)
+
+Les notifications Discord partent par la file d'attente : sans worker, elles restent dans la table `jobs`.
+
+```bash
+sudo cp deploy/supervisor/recrutement-worker.conf /etc/supervisor/conf.d/
+sudo supervisorctl reread && sudo supervisorctl update
+sudo supervisorctl status recrutement-worker:*
+```
+
+### Scheduler (cron)
+
+```bash
+sudo crontab -u www-data -e
+# ajouter :
+* * * * * cd /var/www/recrutement && php artisan schedule:run >> /dev/null 2>&1
+```
+
+### Mises à jour
+
+```bash
+cd /var/www/recrutement && bash deploy/deploy.sh
+```
+
+Le script [deploy/deploy.sh](deploy/deploy.sh) passe le site en maintenance, récupère le code, installe les dépendances, compile les assets, migre, complète les rôles et permissions (sans écraser les réglages faits dans Shield), recrée les caches et redémarre les workers.
+
+### Diagnostic
+
+- Logs applicatifs : `storage/logs/laravel.log` ; logs du worker : `storage/logs/worker.log`
+- Notifications en échec (webhook injoignable après 3 tentatives) : `php artisan queue:failed`, relance avec `php artisan queue:retry all`. Elles sont purgées au bout de 7 jours.
+- Après une modification de `.env` : `php artisan optimize` puis `php artisan queue:restart`.

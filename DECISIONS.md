@@ -6,7 +6,7 @@ Points ambigus ou écarts avec la spécification, et l'option retenue.
 
 - **Laravel 13 au lieu de 12** : le projet fourni était déjà en Laravel 13. Filament 3.3.57 accepte Laravel 13 et Livewire 3.8 aussi ; on garde 13 plutôt que de revenir en arrière.
 - **Starter kit React retiré** : le projet fourni était le starter kit React (Inertia, Fortify, Wayfinder, Chisel). C'est incompatible avec la stack imposée (Blade + Livewire pour l'espace membre, connexion Discord sans mot de passe), donc ces packages et fichiers ont été supprimés.
-- **PostgreSQL** : la base cible est PostgreSQL 16 (Docker/K8s). Le poste de développement n'a ni serveur PostgreSQL ni `pdo_pgsql`, donc le développement et les tests tournent en SQLite. Les migrations n'utilisent que du SQL compatible avec les deux (index uniques partiels `WHERE ...`).
+- **PostgreSQL** : la base cible est PostgreSQL 16 (serveur de production). Le poste de développement n'a ni serveur PostgreSQL ni `pdo_pgsql`, donc le développement et les tests tournent en SQLite. Les migrations n'utilisent que du SQL compatible avec les deux (index uniques partiels `WHERE ...`).
 
 ## Modèle de données
 
@@ -50,9 +50,7 @@ Points ambigus ou écarts avec la spécification, et l'option retenue.
 
 ## Déploiement
 
-- **Migrations par un Job** (`recrutement-migrate`) plutôt qu'un initContainer : au premier déploiement, plusieurs réplicas migreraient en parallèle, et `migrate --isolated` dépend de la table `cache_locks`, qui n'existe pas encore.
-- **Seeder des rôles idempotent** : relancé à chaque version, il crée les permissions et rôles manquants mais n'impose la matrice par défaut qu'aux rôles qu'il crée, pour respecter les réglages faits dans Shield.
-- **`TRUSTED_PROXIES`** (CIDR des pods K3s) plutôt que `*` : l'application génère ses URL en https derrière Traefik sans faire confiance à n'importe quel client.
-- **PostgreSQL hors manifests** : la base est supposée fournie par le cluster (opérateur, base managée).
-- **Pas de volume persistant** : sessions, cache et queue en base, logs sur stderr, aucun fichier téléversé.
-- **Image non construite localement** : Docker n'est pas installé sur le poste de développement. Le Dockerfile et les manifests ont été relus et le YAML validé, mais le `docker build` est à faire en CI ou sur une machine équipée.
+- **Serveur classique, sans conteneur** (demande du 09/11) : l'étape 10 de la spec (Dockerfile FrankenPHP + manifests K3s) est remplacée par Nginx + PHP-FPM, Supervisor pour `queue:work`, cron pour `schedule:run` et un script `deploy/deploy.sh`.
+- **Seeder des rôles idempotent** : relancé à chaque mise à jour, il crée les permissions et rôles manquants mais n'impose la matrice par défaut qu'aux rôles qu'il crée, pour respecter les réglages faits dans Shield.
+- **`TRUSTED_PROXIES`** : vide par défaut (Nginx termine le HTTPS lui-même). À renseigner seulement si un reverse proxy ou un load balancer est placé devant. La valeur passe par `config('app.trusted_proxies')` pour rester valable avec `php artisan optimize`.
+- **Aucun fichier téléversé** : sessions, cache et queue en base ; seuls `storage/` et `bootstrap/cache` doivent être accessibles en écriture.
