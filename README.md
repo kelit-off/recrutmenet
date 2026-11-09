@@ -159,4 +159,4 @@ deploy/k8s                 Manifests K3s
 
 ## Déploiement
 
-Voir `Dockerfile` (FrankenPHP) et `deploy/k8s/`.
+Image Docker unique (FrankenPHP, `Dockerfile`) et manifests K3s (app, worker de queue, CronJob du scheduler, Job de migration, Service, Ingress Traefik, Secret) : voir [deploy/k8s/README.md](deploy/k8s/README.md).

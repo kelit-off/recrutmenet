@@ -1,0 +1,26 @@
+# Déploiement K3s : kubectl apply -k deploy/k8s
+# Avant le premier déploiement, renseigner les secrets (voir deploy/k8s/README.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: recrutement
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - secret.yaml
+  - job-migrate.yaml
+  - deployment-app.yaml
+  - deployment-worker.yaml
+  - cronjob-scheduler.yaml
+  - service.yaml
+  - ingress.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: recrutement
+
+images:
+  - name: recrutement
+    newName: ghcr.io/example/recrutement # à remplacer
+    newTag: "1.0.0"

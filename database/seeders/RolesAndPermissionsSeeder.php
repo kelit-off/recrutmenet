@@ -9,6 +9,12 @@ use Spatie\Permission\Models\Permission as PermissionModel;
 use Spatie\Permission\Models\Role as RoleModel;
 use Spatie\Permission\PermissionRegistrar;
 
+/**
+ * Crée les permissions et rôles manquants. Idempotent : relancé à chaque déploiement.
+ *
+ * La matrice par défaut (Permission::matrix()) n'est appliquée qu'aux rôles créés par ce passage,
+ * pour ne pas écraser les ajustements faits ensuite par un Admin dans Filament Shield.
+ */
 class RolesAndPermissionsSeeder extends Seeder
 {
     public function run(): void
@@ -19,14 +25,14 @@ class RolesAndPermissionsSeeder extends Seeder
             PermissionModel::findOrCreate($permission->value, 'web');
         }
 
-        foreach (Permission::matrix() as $roleName => $permissions) {
-            RoleModel::findOrCreate($roleName, 'web')
-                ->syncPermissions(array_map(fn (Permission $p) => $p->value, $permissions));
-        }
+        $matrix = Permission::matrix();
 
-        // Rôles manquants dans la matrice (sécurité si l'enum évolue).
         foreach (Role::cases() as $role) {
-            RoleModel::findOrCreate($role->value, 'web');
+            $model = RoleModel::findOrCreate($role->value, 'web');
+
+            if ($model->wasRecentlyCreated) {
+                $model->syncPermissions(array_map(fn (Permission $p) => $p->value, $matrix[$role->value] ?? []));
+            }
         }
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();

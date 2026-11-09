@@ -6,6 +6,7 @@ use App\Enums\Role;
 use App\Models\Application;
 use App\Models\JobPost;
 use App\Models\User;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Database\QueryException;
 
 it('seeds every role with the expected permissions', function () {
@@ -55,4 +56,14 @@ it('allows a new application once the previous one is inactive', function () {
 it('drops inclusive-writing suffixes from slugs', function () {
     expect(JobPost::uniqueSlug('Développeur·se Backend'))->toBe('developpeur-backend')
         ->and(JobPost::uniqueSlug('Node.js developer'))->toBe('nodejs-developer');
+});
+
+it('keeps role permissions customised in Shield when seeding again', function () {
+    $direction = Spatie\Permission\Models\Role::findByName(Role::Direction->value);
+    $direction->revokePermissionTo(Permission::JobsManage->value);
+
+    $this->seed(RolesAndPermissionsSeeder::class);
+
+    expect($direction->fresh()->hasPermissionTo(Permission::JobsManage->value))->toBeFalse()
+        ->and(Spatie\Permission\Models\Permission::count())->toBe(count(Permission::cases()));
 });

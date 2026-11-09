@@ -47,3 +47,12 @@ Points ambigus ou écarts avec la spécification, et l'option retenue.
 - **Notification supplémentaire** « Compte-rendu finalisé — validation DRH attendue » (salon direction + DRH), pour signaler qu'une décision est attendue.
 - **Validation DRH** : impossible tant que le DRH n'a pas donné son propre avis `hr`.
 - **Offre fermée à 0 place** : les autres candidatures en cours sur l'offre ne sont pas modifiées automatiquement ; la direction ou le DRH les traitent.
+
+## Déploiement
+
+- **Migrations par un Job** (`recrutement-migrate`) plutôt qu'un initContainer : au premier déploiement, plusieurs réplicas migreraient en parallèle, et `migrate --isolated` dépend de la table `cache_locks`, qui n'existe pas encore.
+- **Seeder des rôles idempotent** : relancé à chaque version, il crée les permissions et rôles manquants mais n'impose la matrice par défaut qu'aux rôles qu'il crée, pour respecter les réglages faits dans Shield.
+- **`TRUSTED_PROXIES`** (CIDR des pods K3s) plutôt que `*` : l'application génère ses URL en https derrière Traefik sans faire confiance à n'importe quel client.
+- **PostgreSQL hors manifests** : la base est supposée fournie par le cluster (opérateur, base managée).
+- **Pas de volume persistant** : sessions, cache et queue en base, logs sur stderr, aucun fichier téléversé.
+- **Image non construite localement** : Docker n'est pas installé sur le poste de développement. Le Dockerfile et les manifests ont été relus et le YAML validé, mais le `docker build` est à faire en CI ou sur une machine équipée.
