@@ -16,7 +16,6 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
-use Illuminate\Support\Str;
 
 class JobPostResource extends Resource
 {
@@ -51,7 +50,7 @@ class JobPostResource extends Resource
                         ->live(onBlur: true)
                         ->afterStateUpdated(function (Get $get, Set $set, ?string $state, string $operation) {
                             if ($operation === 'create' && blank($get('slug'))) {
-                                $set('slug', Str::slug((string) $state));
+                                $set('slug', JobPost::uniqueSlug((string) $state));
                             }
                         })
                         ->columnSpanFull(),

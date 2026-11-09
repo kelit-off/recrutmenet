@@ -266,7 +266,7 @@ class ApplicationWorkflow
                 to: ApplicationStatus::CounterProposed,
                 causer: $candidate,
                 event: 'counter_proposed',
-                description: 'Créneau du '.$refused->shortLabel().' refusé par le candidat — motif : '.$reason.'. Contre-proposition : '.$counter->shortLabel(),
+                description: 'Créneau du '.$refused->shortLabel().' refusé par le candidat — motif : '.rtrim($reason, '. ').'. Contre-proposition : '.$counter->shortLabel(),
                 properties: ['refused_slot_id' => $refused->id, 'slot_id' => $counter->id, 'reason' => $reason],
                 candidateText: 'Créneau du '.$refused->shortLabel().' refusé — vous avez proposé le '.$counter->shortLabel(),
             );
@@ -332,9 +332,9 @@ class ApplicationWorkflow
                 to: ApplicationStatus::InterviewProposed,
                 causer: $director,
                 event: 'counter_refused',
-                description: 'Horaire du candidat ('.$refused->shortLabel().') refusé — motif : '.$reason.'. Nouveau créneau : '.$slot->shortLabel(),
+                description: 'Horaire du candidat ('.$refused->shortLabel().') refusé — motif : '.rtrim($reason, '. ').'. Nouveau créneau : '.$slot->shortLabel(),
                 properties: ['refused_slot_id' => $refused->id, 'slot_id' => $slot->id, 'reason' => $reason],
-                candidateText: 'Votre horaire du '.$refused->shortLabel().' est refusé — motif : '.$reason.'. Nouveau créneau proposé le '.$slot->shortLabel(),
+                candidateText: 'Votre horaire du '.$refused->shortLabel().' est refusé — motif : '.rtrim($reason, '. ').'. Nouveau créneau proposé le '.$slot->shortLabel(),
             );
 
             return $slot;

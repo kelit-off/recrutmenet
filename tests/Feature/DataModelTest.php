@@ -51,3 +51,8 @@ it('allows a new application once the previous one is inactive', function () {
 
     expect($again->exists)->toBeTrue();
 });
+
+it('drops inclusive-writing suffixes from slugs', function () {
+    expect(JobPost::uniqueSlug('Développeur·se Backend'))->toBe('developpeur-backend')
+        ->and(JobPost::uniqueSlug('Node.js developer'))->toBe('nodejs-developer');
+});

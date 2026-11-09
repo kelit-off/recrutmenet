@@ -72,7 +72,8 @@ class JobPost extends Model
 
     public static function uniqueSlug(string $title): string
     {
-        $base = Str::slug($title) ?: 'offre';
+        // Écriture inclusive : « Développeur·se » → « developpeur » plutôt que « developpeurse ».
+        $base = Str::slug(preg_replace('/[·•]\p{Ll}+/u', '', $title)) ?: 'offre';
         $slug = $base;
         $i = 2;
 

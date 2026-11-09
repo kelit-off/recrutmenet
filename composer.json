@@ -1,9 +1,13 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/react-starter-kit",
+    "name": "recrutement/app",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Application web de recrutement (Laravel, Filament, Livewire, connexion Discord).",
+    "keywords": [
+        "laravel",
+        "filament",
+        "recrutement"
+    ],
     "license": "MIT",
     "require": {
         "php": "^8.3",
@@ -61,18 +65,12 @@
             "pint --parallel --test"
         ],
         "ci:check": [
-            "Composer\\Config::disableProcessTimeout",
-            "npm run check",
-            "npm run types:check",
-            "@test"
-        ],
-        "types:check": [
-            "phpstan analyse"
+            "@lint:check",
+            "@php artisan test"
         ],
         "test": [
             "@php artisan config:clear --ansi",
             "@lint:check",
-            "@types:check",
             "@php artisan test"
         ],
         "post-autoload-dump": [

@@ -6,9 +6,12 @@ use App\Models\JobPost;
 use App\Models\Sector;
 use App\Models\User;
 use App\Notifications\ApplicationAccepted;
+use App\Notifications\ApplicationNotification;
 use App\Notifications\ApplicationRejected;
 use App\Services\ApplicationWorkflow;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -119,4 +122,61 @@ it('logs a warning and does not fail when a webhook is missing', function () {
 
     Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => str_contains($message, 'Webhook Discord non configuré') && $context['audience'] === 'hr');
     Http::assertNothingSent();
+});
+
+it('copies every notification of a full recruitment to the DRH webhook', function () {
+    $manager = User::factory()->sectorManager()->create();
+    $hr = User::factory()->hr()->create();
+    $candidate = User::factory()->member()->create();
+    $job = JobPost::factory()->create();
+    $job->sector->update(['manager_id' => $manager->id]);
+    $w = $this->workflow;
+
+    $application = $w->submit($candidate, $job, ['motivation' => 'M', 'experience' => 'E', 'availability' => 'D']);
+    $w->giveFirstOpinion($application, $manager, OpinionValue::Positive, 'OK');
+    $w->accept($application->fresh(), $this->direction);
+    $w->proposeInterview($application->fresh(), $this->direction, now()->addDays(2), 45, null, [$this->direction->id]);
+    $w->candidateRefuseSlot($application->fresh(), $candidate, 'Indisponible', now()->addDays(3));
+    $w->refuseCounterProposal($application->fresh(), $this->direction, 'Salle prise', now()->addDays(4));
+    $w->candidateAcceptSlot($application->fresh(), $candidate);
+    $w->finalizeReport($application->fresh(), $this->direction, '<p>RAS</p>');
+    $w->giveHrOpinion($application->fresh(), $hr, OpinionValue::Positive, 'OK');
+    $w->validateRecruitment($application->fresh(), $hr, true);
+
+    $hrTitles = collect(Http::recorded())
+        ->filter(fn ($pair) => $pair[0]->url() === HR_HOOK)
+        ->map(fn ($pair) => $pair[0]['embeds'][0]['title'])
+        ->values()
+        ->all();
+
+    expect($hrTitles)->toBe([
+        'Nouvelle candidature',
+        'Premier avis donné',
+        'Candidature acceptée',
+        'Entretien proposé',
+        'Contre-proposition du candidat',
+        'Contre-proposition refusée — nouveau créneau',
+        'Entretien confirmé',
+        'Compte-rendu finalisé — validation DRH attendue',
+        'Recrutement validé',
+    ]);
+});
+
+it('queues every recruitment notification', function () {
+    $classes = collect(glob(app_path('Notifications/*.php')))
+        ->map(fn (string $path) => 'App\\Notifications\\'.basename($path, '.php'))
+        ->filter(fn (string $class) => is_subclass_of($class, ApplicationNotification::class));
+
+    expect($classes)->toHaveCount(10);
+    $classes->each(fn (string $class) => expect(is_subclass_of($class, ShouldQueue::class))->toBeTrue());
+});
+
+it('queues Discord notifications on the database queue', function () {
+    config(['queue.default' => 'database']);
+    $application = Application::factory()->create();
+
+    $this->workflow->accept($application, $this->direction);
+
+    Http::assertNothingSent();
+    expect(DB::table('jobs')->count())->toBeGreaterThanOrEqual(2);
 });
